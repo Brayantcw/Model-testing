@@ -1,0 +1,41 @@
+# KServe InferenceGraph — Advanced A/B routing with ensemble option
+#
+# InferenceGraph allows composing multiple InferenceServices.
+# This config implements a "SplitterNode" that routes traffic by weight.
+#
+# Requires: both iris-classifier-v1 and iris-classifier-v2 InferenceServices deployed.
+#
+# Apply with:
+#   kubectl apply -f serving/kserve/inference-graph.yaml
+
+apiVersion: serving.kserve.io/v1alpha1
+kind: InferenceGraph
+metadata:
+  name: iris-ab-test-graph
+  namespace: ml-serving
+  labels:
+    experiment: ab-test
+spec:
+  nodes:
+    # Root node: weighted traffic splitter
+    root:
+      routerType: WeightedEnsemble
+      steps:
+        # 70% → stable model v1
+        - serviceName: iris-classifier-v1
+          weight: 70
+          name: model-v1
+
+        # 30% → challenger model v2
+        - serviceName: iris-classifier-v2
+          weight: 30
+          name: model-v2
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Usage:
+#   curl -X POST http://<ingress>/infer \
+#     -H "Content-Type: application/json" \
+#     -d '{"instances": [[5.1, 3.5, 1.4, 0.2]]}'
+#
+# The graph returns the response from whichever model was selected.
+# ──────────────────────────────────────────────────────────────────────────────

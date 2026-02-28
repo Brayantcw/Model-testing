@@ -1,0 +1,96 @@
+# Local development stack — runs the full A/B test demo locally
+#
+# Usage:
+#   # First, train models:
+#   python models/train.py
+#
+#   # Then start all services:
+#   docker-compose up -d
+#
+#   # Access:
+#   #   Dashboard:   http://localhost:8001  (open dashboard/frontend/index.html)
+#   #   API docs:    http://localhost:8000/docs
+#   #   Prometheus:  http://localhost:9090
+#   #   Grafana:     http://localhost:3000  (admin/admin)
+
+version: "3.9"
+
+services:
+  # ── Serving API ────────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: serving/api/Dockerfile
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./models/artifacts:/app/models/artifacts:ro
+    environment:
+      - V1_WEIGHT=0.7
+      - V2_WEIGHT=0.3
+      - PYTHONPATH=/app
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - ab-test
+
+  # ── Dashboard backend ──────────────────────────────────────────────────────
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/backend/Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      - SERVING_API_URL=http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - ab-test
+
+  # ── Prometheus ─────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus-config.yaml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+      - "--storage.tsdb.retention.time=7d"
+    networks:
+      - ab-test
+
+  # ── Grafana ────────────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:10.4.0
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/dashboard.json
+    volumes:
+      - ./monitoring/grafana/datasource.yaml:/etc/grafana/provisioning/datasources/datasource.yaml:ro
+      - ./monitoring/grafana/dashboard.json:/var/lib/grafana/dashboards/dashboard.json:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - ab-test
+
+networks:
+  ab-test:
+    driver: bridge
+
+volumes:
+  prometheus_data:
+  grafana_data:

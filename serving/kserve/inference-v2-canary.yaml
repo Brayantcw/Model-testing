@@ -1,0 +1,81 @@
+# KServe InferenceService — Canary rollout to Model v2 (Random Forest)
+#
+# This patches the existing InferenceService to add a canary predictor.
+# KServe will automatically split traffic: 70% → v1 (stable), 30% → v2 (canary)
+#
+# Apply with:
+#   kubectl apply -f serving/kserve/inference-v2-canary.yaml
+#
+# Monitor rollout:
+#   kubectl get inferenceservice iris-classifier -n ml-serving -w
+#
+# Promote v2 to 100% (after validation):
+#   kubectl patch inferenceservice iris-classifier -n ml-serving \
+#     --type=merge \
+#     -p '{"spec":{"predictor":{"canaryTrafficPercent":100}}}'
+#
+# Rollback to v1:
+#   kubectl patch inferenceservice iris-classifier -n ml-serving \
+#     --type=merge \
+#     -p '{"spec":{"predictor":{"canaryTrafficPercent":0}}}'
+
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: iris-classifier
+  namespace: ml-serving
+  annotations:
+    serving.kserve.io/enable-tag-routing: "true"
+  labels:
+    app: iris-classifier
+    experiment: ab-test
+spec:
+  predictor:
+    # Stable predictor (v1) — receives 70% traffic
+    sklearn:
+      storageUri: "gs://YOUR_BUCKET/models/iris/v1"  # replace with your GCS path
+      runtimeVersion: "1.4.2"
+      resources:
+        requests:
+          cpu: "100m"
+          memory: "256Mi"
+        limits:
+          cpu: "500m"
+          memory: "512Mi"
+      env:
+        - name: MODEL_VERSION
+          value: "v1"
+
+    # Canary predictor (v2) — receives 30% traffic
+    # Tagged as "v2" for explicit routing via URL tag
+    canaryTrafficPercent: 30
+    canary:
+      sklearn:
+        storageUri: "gs://YOUR_BUCKET/models/iris/v2"  # replace with your GCS path
+        runtimeVersion: "1.4.2"
+        resources:
+          requests:
+            cpu: "200m"    # RF needs more CPU
+            memory: "512Mi"
+          limits:
+            cpu: "1000m"
+            memory: "1Gi"
+        env:
+          - name: MODEL_VERSION
+            value: "v2"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Routing options after enabling tag routing:
+#
+#   Default (weighted):
+#     curl -X POST http://<ingress>/v1/models/iris-classifier:predict \
+#       -d '{"instances": [[5.1, 3.5, 1.4, 0.2]]}'
+#
+#   Force v1 (stable):
+#     curl -X POST http://<ingress>/v1/models/iris-classifier-stable:predict \
+#       -d '{"instances": [[5.1, 3.5, 1.4, 0.2]]}'
+#
+#   Force v2 (canary):
+#     curl -X POST http://<ingress>/v1/models/iris-classifier-canary:predict \
+#       -d '{"instances": [[5.1, 3.5, 1.4, 0.2]]}'
+# ──────────────────────────────────────────────────────────────────────────────

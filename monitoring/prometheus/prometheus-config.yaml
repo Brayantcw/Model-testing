@@ -1,0 +1,61 @@
+# Prometheus configuration for A/B test monitoring
+#
+# In Kubernetes: mount this as a ConfigMap.
+# Locally: run with `docker run -v $(pwd)/prometheus-config.yaml:/etc/prometheus/prometheus.yml prom/prometheus`
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    project: "iris-ab-test"
+    environment: "production"
+
+# Alert rules file (optional)
+# rule_files:
+#   - "/etc/prometheus/alert_rules.yaml"
+
+scrape_configs:
+  # ── Serving API metrics ─────────────────────────────────────────────────────
+  - job_name: "ab-test-api"
+    static_configs:
+      - targets: ["ab-test-api:8000"]  # service name in K8s / container name locally
+    metrics_path: "/metrics"
+    scrape_interval: 10s
+
+  # ── KServe InferenceService metrics ─────────────────────────────────────────
+  # KServe exposes Prometheus metrics on port 9091 by default
+  - job_name: "kserve-iris-v1"
+    static_configs:
+      - targets: ["iris-classifier-predictor-default-00001-private.ml-serving.svc.cluster.local:9091"]
+    metrics_path: "/metrics"
+
+  - job_name: "kserve-iris-v2"
+    static_configs:
+      - targets: ["iris-classifier-predictor-00001-private.ml-serving.svc.cluster.local:9091"]
+    metrics_path: "/metrics"
+
+  # ── Kubernetes node/pod metrics (via kube-state-metrics) ────────────────────
+  - job_name: "kubernetes-pods"
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: ["ml-serving", "kubeflow"]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+        action: keep
+        regex: "true"
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+        action: replace
+        target_label: __metrics_path__
+        regex: (.+)
+      - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+        action: replace
+        regex: ([^:]+)(?::\d+)?;(\d+)
+        replacement: $1:$2
+        target_label: __address__
+
+  # ── Dashboard backend metrics ────────────────────────────────────────────────
+  - job_name: "ab-dashboard-backend"
+    static_configs:
+      - targets: ["ab-dashboard-backend:8001"]
+    metrics_path: "/metrics"

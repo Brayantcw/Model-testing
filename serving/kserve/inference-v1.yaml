@@ -1,0 +1,45 @@
+# KServe InferenceService — Model v1 (Logistic Regression)
+# Stable baseline: receives 100% traffic initially.
+#
+# Apply with:
+#   kubectl apply -f serving/kserve/inference-v1.yaml
+#
+# Check status:
+#   kubectl get inferenceservice iris-classifier -n ml-serving
+
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: iris-classifier
+  namespace: ml-serving
+  annotations:
+    # Enable tag-based routing so you can explicitly call /v1 or /v2
+    serving.kserve.io/enable-tag-routing: "true"
+  labels:
+    app: iris-classifier
+    version: v1
+    experiment: ab-test
+spec:
+  predictor:
+    # Using sklearn server (KServe built-in, no custom image needed)
+    sklearn:
+      storageUri: "gs://YOUR_BUCKET/models/iris/v1"  # replace with your GCS path
+      runtimeVersion: "1.4.2"
+      resources:
+        requests:
+          cpu: "100m"
+          memory: "256Mi"
+        limits:
+          cpu: "500m"
+          memory: "512Mi"
+      # Environment variables for custom serving logic
+      env:
+        - name: MODEL_VERSION
+          value: "v1"
+        - name: MODEL_ALGORITHM
+          value: "logistic_regression"
+
+  # Autoscaling: scale to zero when idle (cost-saving)
+  # Requires Knative Serving
+  # minReplicas: 0
+  # maxReplicas: 5

@@ -1,0 +1,84 @@
+# Prometheus Operator ServiceMonitor for automatic scraping.
+# Requires kube-prometheus-stack or prometheus-operator installed.
+#
+# Apply with:
+#   kubectl apply -f monitoring/prometheus/service-monitor.yaml
+
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: ab-test-api-monitor
+  namespace: ml-serving
+  labels:
+    # Must match Prometheus Operator's serviceMonitorSelector
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app: ab-test-api
+  namespaceSelector:
+    matchNames:
+      - ml-serving
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 10s
+      scheme: http
+
+---
+# Alert rules for the A/B test
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ab-test-alerts
+  namespace: ml-serving
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: ab_test_alerts
+      interval: 30s
+      rules:
+        # Alert if v2 error rate exceeds 5%
+        - alert: V2HighErrorRate
+          expr: |
+            rate(ab_test_requests_total{version="v2", status="error"}[5m])
+            /
+            rate(ab_test_requests_total{version="v2"}[5m])
+            > 0.05
+          for: 2m
+          labels:
+            severity: warning
+            version: v2
+          annotations:
+            summary: "Model v2 high error rate"
+            description: "v2 error rate is {{ $value | humanizePercentage }} — consider rolling back"
+
+        # Alert if v2 p99 latency exceeds 500ms
+        - alert: V2HighLatency
+          expr: |
+            histogram_quantile(0.99,
+              rate(ab_test_prediction_duration_seconds_bucket{version="v2"}[5m])
+            ) > 0.5
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Model v2 high p99 latency"
+            description: "v2 p99 latency is {{ $value }}s"
+
+        # Alert if traffic split deviates significantly from config
+        - alert: TrafficSplitAnomaly
+          expr: |
+            abs(
+              rate(ab_test_requests_total{version="v2"}[15m])
+              /
+              rate(ab_test_requests_total[15m])
+              - 0.30
+            ) > 0.15
+          for: 5m
+          labels:
+            severity: info
+          annotations:
+            summary: "A/B traffic split deviating from 70/30"
+            description: "Actual v2 traffic: {{ $value | humanizePercentage }}"

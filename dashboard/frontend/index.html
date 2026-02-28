@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Iris A/B Test Dashboard</title>
+  <style>
+    :root {
+      --v1: #3b82f6;
+      --v2: #ef4444;
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --yellow: #eab308;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: 'Inter', system-ui, sans-serif; min-height: 100vh; }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 1rem 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    header h1 { font-size: 1.25rem; font-weight: 700; }
+    .badge { font-size: 0.7rem; background: var(--green); color: #000; border-radius: 4px; padding: 2px 6px; font-weight: 600; }
+    .refresh-label { font-size: 0.75rem; color: var(--muted); }
+
+    main { padding: 2rem; max-width: 1400px; margin: 0 auto; }
+
+    /* Grid layouts */
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+    .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2rem; }
+    .bottom-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem; }
+
+    @media (max-width: 900px) {
+      .charts-grid, .bottom-grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+    }
+    .card h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 0.75rem; }
+
+    /* Stat cards */
+    .stat-value { font-size: 2rem; font-weight: 700; }
+    .stat-sub { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
+    .v1-color { color: var(--v1); }
+    .v2-color { color: var(--v2); }
+
+    /* Traffic bars */
+    .traffic-bar-container { margin: 0.5rem 0; }
+    .traffic-label { display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px; }
+    .traffic-bar-bg { background: var(--border); border-radius: 4px; height: 12px; overflow: hidden; }
+    .traffic-bar { height: 100%; border-radius: 4px; transition: width 0.5s ease; }
+
+    /* Canvas charts */
+    canvas { width: 100% !important; }
+
+    /* Predict panel */
+    .predict-form { display: flex; flex-direction: column; gap: 0.75rem; }
+    .input-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+    .input-group label { font-size: 0.75rem; color: var(--muted); display: block; margin-bottom: 4px; }
+    .input-group input {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.5rem;
+      border-radius: 6px;
+      font-size: 0.9rem;
+    }
+    .input-group input:focus { outline: none; border-color: var(--v1); }
+
+    select {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.5rem;
+      border-radius: 6px;
+      font-size: 0.9rem;
+    }
+
+    button {
+      background: var(--v1);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 0.75rem 1.5rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    button:hover { opacity: 0.85; }
+    button.secondary { background: var(--surface); border: 1px solid var(--border); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .result-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+      font-size: 0.85rem;
+      min-height: 100px;
+    }
+    .result-label { font-size: 1.5rem; font-weight: 700; margin: 0.5rem 0; }
+    .result-proba { display: flex; flex-direction: column; gap: 4px; margin-top: 0.5rem; }
+    .proba-row { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; }
+    .proba-bar-bg { flex: 1; background: var(--border); border-radius: 2px; height: 6px; }
+    .proba-bar { height: 6px; border-radius: 2px; background: var(--v1); }
+
+    /* Feed */
+    .feed { max-height: 280px; overflow-y: auto; }
+    .feed-item { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0; border-bottom: 1px solid var(--border); font-size: 0.8rem; }
+    .feed-item:last-child { border-bottom: none; }
+    .feed-version { font-weight: 700; width: 24px; }
+    .feed-label { flex: 1; }
+    .feed-conf { color: var(--muted); width: 50px; text-align: right; }
+    .feed-latency { color: var(--muted); width: 55px; text-align: right; }
+    .feed-correct { width: 16px; }
+
+    /* Weight slider */
+    .slider-row { display: flex; align-items: center; gap: 0.75rem; margin: 0.5rem 0; }
+    .slider-row label { font-size: 0.8rem; color: var(--muted); width: 60px; }
+    input[type=range] { flex: 1; accent-color: var(--v1); }
+    .slider-value { font-size: 0.8rem; font-weight: 700; width: 40px; }
+
+    .pills { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+    .pill { font-size: 0.75rem; border-radius: 999px; padding: 3px 10px; background: var(--border); cursor: pointer; }
+    .pill:hover { background: var(--v1); color: white; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>🧪 Iris A/B Test Dashboard</h1>
+      <p style="font-size:0.75rem;color:var(--muted);margin-top:2px">v1 (Logistic Regression) vs v2 (Random Forest)</p>
+    </div>
+    <div style="text-align:right">
+      <span class="badge" id="live-badge">LIVE</span>
+      <div class="refresh-label" style="margin-top:4px">Auto-refresh: <span id="refresh-countdown">10</span>s</div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ── Top stats ───────────────────────────────────────────────────────── -->
+    <div class="stats-grid">
+      <div class="card">
+        <h2>Total Requests</h2>
+        <div class="stat-value" id="total-requests">—</div>
+        <div class="stat-sub" id="total-rps">— req/s</div>
+      </div>
+      <div class="card">
+        <h2>v1 Requests</h2>
+        <div class="stat-value v1-color" id="v1-requests">—</div>
+        <div class="stat-sub" id="v1-share">—% share</div>
+      </div>
+      <div class="card">
+        <h2>v2 Requests</h2>
+        <div class="stat-value v2-color" id="v2-requests">—</div>
+        <div class="stat-sub" id="v2-share">—% share</div>
+      </div>
+      <div class="card">
+        <h2>v1 Avg Latency</h2>
+        <div class="stat-value v1-color" id="v1-latency">—</div>
+        <div class="stat-sub">milliseconds</div>
+      </div>
+      <div class="card">
+        <h2>v2 Avg Latency</h2>
+        <div class="stat-value v2-color" id="v2-latency">—</div>
+        <div class="stat-sub">milliseconds</div>
+      </div>
+      <div class="card">
+        <h2>Traffic Weights</h2>
+        <div class="traffic-bar-container">
+          <div class="traffic-label">
+            <span class="v1-color">v1</span>
+            <span id="v1-weight-label">70%</span>
+          </div>
+          <div class="traffic-bar-bg"><div class="traffic-bar" id="v1-weight-bar" style="width:70%;background:var(--v1)"></div></div>
+        </div>
+        <div class="traffic-bar-container" style="margin-top:6px">
+          <div class="traffic-label">
+            <span class="v2-color">v2</span>
+            <span id="v2-weight-label">30%</span>
+          </div>
+          <div class="traffic-bar-bg"><div class="traffic-bar" id="v2-weight-bar" style="width:30%;background:var(--v2)"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Charts ─────────────────────────────────────────────────────────── -->
+    <div class="charts-grid">
+      <div class="card">
+        <h2>Request Rate Over Time</h2>
+        <canvas id="rate-chart" height="200"></canvas>
+      </div>
+      <div class="card">
+        <h2>Class Distribution</h2>
+        <canvas id="class-chart" height="200"></canvas>
+      </div>
+    </div>
+
+    <!-- ── Bottom ─────────────────────────────────────────────────────────── -->
+    <div class="bottom-grid">
+      <!-- Predict panel + feed -->
+      <div style="display:flex;flex-direction:column;gap:1.5rem">
+        <div class="card">
+          <h2>Send a Prediction</h2>
+          <div class="predict-form">
+            <div class="pills" id="sample-pills">
+              <div class="pill" onclick="loadSample('setosa')">🌸 Setosa sample</div>
+              <div class="pill" onclick="loadSample('versicolor')">🌼 Versicolor sample</div>
+              <div class="pill" onclick="loadSample('virginica')">🌺 Virginica sample</div>
+            </div>
+            <div class="input-row">
+              <div class="input-group"><label>Sepal Length (cm)</label><input type="number" id="f0" step="0.1" value="5.1" /></div>
+              <div class="input-group"><label>Sepal Width (cm)</label><input type="number" id="f1" step="0.1" value="3.5" /></div>
+              <div class="input-group"><label>Petal Length (cm)</label><input type="number" id="f2" step="0.1" value="1.4" /></div>
+              <div class="input-group"><label>Petal Width (cm)</label><input type="number" id="f3" step="0.1" value="0.2" /></div>
+            </div>
+            <div class="input-row">
+              <div class="input-group">
+                <label>Force Version (optional)</label>
+                <select id="force-version">
+                  <option value="">Auto (weighted routing)</option>
+                  <option value="v1">v1 — Logistic Regression</option>
+                  <option value="v2">v2 — Random Forest</option>
+                </select>
+              </div>
+              <div class="input-group">
+                <label>True Label (for accuracy tracking)</label>
+                <select id="true-label">
+                  <option value="">Unknown</option>
+                  <option value="setosa">setosa</option>
+                  <option value="versicolor">versicolor</option>
+                  <option value="virginica">virginica</option>
+                </select>
+              </div>
+            </div>
+            <button id="predict-btn" onclick="predict()">Predict</button>
+            <div id="predict-result" class="result-box" style="display:none"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Live Prediction Feed</h2>
+          <div class="feed" id="feed">
+            <div style="color:var(--muted);font-size:0.8rem;padding:0.5rem 0">No predictions yet — send one above or wait for auto-refresh.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Controls -->
+      <div style="display:flex;flex-direction:column;gap:1.5rem">
+        <div class="card">
+          <h2>Traffic Weight Control</h2>
+          <div class="slider-row">
+            <label class="v1-color">v1</label>
+            <input type="range" id="v1-slider" min="0" max="100" value="70" oninput="syncSliders('v1')" />
+            <span class="slider-value v1-color" id="v1-slider-val">70%</span>
+          </div>
+          <div class="slider-row">
+            <label class="v2-color">v2</label>
+            <input type="range" id="v2-slider" min="0" max="100" value="30" oninput="syncSliders('v2')" />
+            <span class="slider-value v2-color" id="v2-slider-val">30%</span>
+          </div>
+          <button onclick="applyWeights()" style="width:100%;margin-top:0.75rem">Apply Weights</button>
+        </div>
+
+        <div class="card">
+          <h2>Quick Scenarios</h2>
+          <div style="display:flex;flex-direction:column;gap:0.5rem">
+            <button class="secondary" onclick="setWeights(100,0)">100% v1 (Rollback)</button>
+            <button class="secondary" onclick="setWeights(70,30)">70/30 (Default A/B)</button>
+            <button class="secondary" onclick="setWeights(50,50)">50/50 (Equal split)</button>
+            <button class="secondary" onclick="setWeights(0,100)">100% v2 (Promote)</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Simulate Traffic</h2>
+          <div class="input-group" style="margin-bottom:0.75rem">
+            <label>Number of requests</label>
+            <input type="number" id="sim-count" value="50" min="1" max="500" />
+          </div>
+          <button onclick="simulateTraffic()" id="sim-btn" style="width:100%">Run Simulation</button>
+          <div id="sim-status" style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

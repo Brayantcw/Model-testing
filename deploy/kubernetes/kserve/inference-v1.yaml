@@ -1,0 +1,36 @@
+# KServe InferenceService — Iris classifier v1 (Logistic Regression)
+# 100% traffic initially; canary added in inference-v2-canary.yaml
+#
+# Apply: kubectl apply -f deploy/kubernetes/kserve/inference-v1.yaml
+
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: iris-classifier
+  namespace: ml-serving
+  annotations:
+    serving.kserve.io/enable-tag-routing: "true"
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9091"
+    prometheus.io/path: "/metrics"
+  labels:
+    app: iris-classifier
+    version: v1
+    experiment: ab-test
+spec:
+  predictor:
+    sklearn:
+      storageUri: "gs://YOUR_BUCKET/models/iris/v1"
+      runtimeVersion: "1.4.2"
+      resources:
+        requests:
+          cpu: "100m"
+          memory: "256Mi"
+        limits:
+          cpu: "500m"
+          memory: "512Mi"
+      env:
+        - name: MODEL_VERSION
+          value: "v1"
+        - name: SKLEARN_SERVER_PARALLELISM
+          value: "2"

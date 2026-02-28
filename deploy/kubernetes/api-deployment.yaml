@@ -1,0 +1,146 @@
+# Kubernetes Deployment for FastAPI serving API
+# Use this when NOT using KServe (simpler setup, or local K8s)
+#
+# Apply: kubectl apply -f deploy/kubernetes/api-deployment.yaml
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ab-test-api
+  namespace: ml-serving
+  labels:
+    app: ab-test-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ab-test-api
+  template:
+    metadata:
+      labels:
+        app: ab-test-api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: api
+          image: gcr.io/YOUR_PROJECT/iris-ab-test-api:latest
+          ports:
+            - containerPort: 8000
+              name: http
+          env:
+            - name: V1_WEIGHT
+              value: "0.7"
+            - name: V2_WEIGHT
+              value: "0.3"
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ab-test-api
+  namespace: ml-serving
+  labels:
+    app: ab-test-api
+spec:
+  selector:
+    app: ab-test-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8000
+  type: ClusterIP
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ab-test-api-ingress
+  namespace: ml-serving
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: ab-test.YOUR_DOMAIN.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ab-test-api
+                port:
+                  number: 80
+
+---
+# Dashboard backend
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ab-dashboard-backend
+  namespace: ml-serving
+  labels:
+    app: ab-dashboard-backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ab-dashboard-backend
+  template:
+    metadata:
+      labels:
+        app: ab-dashboard-backend
+    spec:
+      containers:
+        - name: dashboard
+          image: gcr.io/YOUR_PROJECT/iris-dashboard:latest
+          ports:
+            - containerPort: 8001
+          env:
+            - name: SERVING_API_URL
+              value: "http://ab-test-api"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ab-dashboard-backend
+  namespace: ml-serving
+  labels:
+    app: ab-dashboard-backend
+spec:
+  selector:
+    app: ab-dashboard-backend
+  ports:
+    - port: 8001
+      targetPort: 8001
+  type: ClusterIP

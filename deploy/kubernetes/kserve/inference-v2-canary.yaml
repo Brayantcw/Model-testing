@@ -1,0 +1,62 @@
+# KServe canary rollout — adds v2 (Random Forest) as 30% canary
+#
+# Apply AFTER inference-v1.yaml:
+#   kubectl apply -f deploy/kubernetes/kserve/inference-v2-canary.yaml
+#
+# Monitor:
+#   kubectl get inferenceservice iris-classifier -n ml-serving -w
+#   kubectl describe inferenceservice iris-classifier -n ml-serving
+#
+# Promote v2 fully:
+#   kubectl patch inferenceservice iris-classifier -n ml-serving \
+#     --type=merge -p '{"spec":{"predictor":{"canaryTrafficPercent":100}}}'
+#
+# Rollback:
+#   kubectl patch inferenceservice iris-classifier -n ml-serving \
+#     --type=merge -p '{"spec":{"predictor":{"canaryTrafficPercent":0}}}'
+
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: iris-classifier
+  namespace: ml-serving
+  annotations:
+    serving.kserve.io/enable-tag-routing: "true"
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9091"
+  labels:
+    app: iris-classifier
+    experiment: ab-test
+spec:
+  predictor:
+    # Stable (v1) — 70% traffic
+    sklearn:
+      storageUri: "gs://YOUR_BUCKET/models/iris/v1"
+      runtimeVersion: "1.4.2"
+      resources:
+        requests:
+          cpu: "100m"
+          memory: "256Mi"
+        limits:
+          cpu: "500m"
+          memory: "512Mi"
+      env:
+        - name: MODEL_VERSION
+          value: "v1"
+
+    # Canary (v2) — 30% traffic
+    canaryTrafficPercent: 30
+    canary:
+      sklearn:
+        storageUri: "gs://YOUR_BUCKET/models/iris/v2"
+        runtimeVersion: "1.4.2"
+        resources:
+          requests:
+            cpu: "200m"
+            memory: "512Mi"
+          limits:
+            cpu: "1000m"
+            memory: "1Gi"
+        env:
+          - name: MODEL_VERSION
+            value: "v2"

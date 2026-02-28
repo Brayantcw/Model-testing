@@ -1,0 +1,59 @@
+# Cloud Run service definition (for declarative deployments)
+# Deploy with: gcloud run services replace deploy/gcp/cloud-run.yaml --region=us-central1
+
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: iris-ab-test-api
+  labels:
+    cloud.googleapis.com/location: us-central1
+  annotations:
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      annotations:
+        # Scale to zero when idle
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "10"
+        # Startup CPU boost
+        run.googleapis.com/startup-cpu-boost: "true"
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 30
+      containers:
+        - image: gcr.io/YOUR_PROJECT/iris-ab-test-api:latest
+          ports:
+            - containerPort: 8000
+          resources:
+            limits:
+              cpu: "2"
+              memory: 1Gi
+          env:
+            - name: PORT
+              value: "8000"
+            - name: V1_WEIGHT
+              value: "0.7"
+            - name: V2_WEIGHT
+              value: "0.3"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+
+  # Traffic split between tagged revisions
+  traffic:
+    - tag: v1
+      revisionName: iris-ab-test-api-v1
+      percent: 70
+    - tag: v2
+      revisionName: iris-ab-test-api-v2
+      percent: 30
